@@ -1,3 +1,4 @@
+import { BoardsSection } from '../../features/boards'
 import { useAuth } from '../../shared/lib/auth'
 
 export function MainPage() {
@@ -7,14 +8,10 @@ export function MainPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">Здравствуйте, {user?.name}</h1>
-        <p className="mt-1 text-slate-600">
-          Это главная страница приложения. Скоро здесь появятся доски.
-        </p>
+        <p className="mt-1 text-slate-600">Ваши доски и рабочие пространства.</p>
       </div>
 
-      <div className="rounded-lg border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">
-        Здесь будут ваши доски
-      </div>
+      <BoardsSection />
     </div>
   )
 }
