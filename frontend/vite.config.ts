@@ -18,6 +18,9 @@ export default defineConfig(({ command, mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       port: 5173,
+      watch: {
+        usePolling: true,
+      },
       proxy: {
         '/api': {
           target: apiTarget,

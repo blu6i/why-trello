@@ -247,32 +247,37 @@ export function useBoardColumns(boardId: number) {
   const moveColumn = (columnId: number, direction: 'left' | 'right'): boolean => {
     setError('')
 
-    let moved = false
+    const idx = columns.findIndex((c) => c.column_id === columnId)
+    if (idx === -1) {
+      return false
+    }
+
+    const targetIdx = direction === 'left' ? idx - 1 : idx + 1
+    if (targetIdx < 0 || targetIdx >= columns.length) {
+      return false
+    }
+
     setColumns((prev) => {
-      const idx = prev.findIndex((c) => c.column_id === columnId)
-      if (idx === -1) {
+      const currentIdx = prev.findIndex((c) => c.column_id === columnId)
+      if (currentIdx === -1) {
         return prev
       }
-      const targetIdx = direction === 'left' ? idx - 1 : idx + 1
-      if (targetIdx < 0 || targetIdx >= prev.length) {
+      const nextTargetIdx = direction === 'left' ? currentIdx - 1 : currentIdx + 1
+      if (nextTargetIdx < 0 || nextTargetIdx >= prev.length) {
         return prev
       }
 
-      moved = true
       const next = [...prev]
-      const temp = next[idx]
-      next[idx] = next[targetIdx]
-      next[targetIdx] = temp
+      const temp = next[currentIdx]
+      next[currentIdx] = next[nextTargetIdx]
+      next[nextTargetIdx] = temp
 
       return next.map((col, position) => ({ ...col, ordinal_position: position }))
     })
 
-    if (moved) {
-      queueRef.current.push({ type: 'move', columnId, direction })
-      setSyncStatus('pending')
-    }
-
-    return moved
+    queueRef.current.push({ type: 'move', columnId, direction })
+    setSyncStatus('pending')
+    return true
   }
 
   return {
