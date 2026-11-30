@@ -59,12 +59,18 @@ $router->group(['prefix' => '/api'], function (Router $api): void {
         $frontendApi->post('/register', [FrontendController::class, 'registerAction']);
         $frontendApi->post('/logout', [FrontendController::class, 'logoutAction']);
 
-        // CRUD досок (только для авторизованных пользователей)
+        // CRUD досок и колонок (только для авторизованных пользователей)
         $frontendApi->group(['middleware' => AuthMiddleware::class], function (Router $boardsApi): void {
             $boardsApi->get('/boards', [FrontendController::class, 'boardsAction']);
             $boardsApi->post('/boards/create', [FrontendController::class, 'createBoardAction']);
             $boardsApi->post('/boards/edit', [FrontendController::class, 'editBoardAction']);
             $boardsApi->post('/boards/delete', [FrontendController::class, 'deleteBoardAction']);
+
+            $boardsApi->get('/boards/{board_id}/columns', [FrontendController::class, 'boardColumnsAction']);
+            $boardsApi->post('/columns/create', [FrontendController::class, 'createBoardColumnAction']);
+            $boardsApi->post('/columns/edit', [FrontendController::class, 'editBoardColumnAction']);
+            $boardsApi->post('/columns/delete', [FrontendController::class, 'deleteBoardColumnAction']);
+            $boardsApi->post('/columns/move', [FrontendController::class, 'moveBoardColumnAction']);
         });
     });
 
