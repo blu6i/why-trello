@@ -58,6 +58,14 @@ $router->group(['prefix' => '/api'], function (Router $api): void {
         $frontendApi->post('/login', [FrontendController::class, 'loginAction']);
         $frontendApi->post('/register', [FrontendController::class, 'registerAction']);
         $frontendApi->post('/logout', [FrontendController::class, 'logoutAction']);
+
+        // CRUD досок (только для авторизованных пользователей)
+        $frontendApi->group(['middleware' => AuthMiddleware::class], function (Router $boardsApi): void {
+            $boardsApi->get('/boards', [FrontendController::class, 'boardsAction']);
+            $boardsApi->post('/boards/create', [FrontendController::class, 'createBoardAction']);
+            $boardsApi->post('/boards/edit', [FrontendController::class, 'editBoardAction']);
+            $boardsApi->post('/boards/delete', [FrontendController::class, 'deleteBoardAction']);
+        });
     });
 
     $api->get('/health', function (): array {

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Request;
+use App\Http\Requests\Board\CreateBoardRequest;
+use App\Http\Requests\Board\DeleteBoardRequest;
+use App\Http\Requests\Board\EditBoardRequest;
 use App\Http\Requests\User\LoginRequest;
 use App\Http\Requests\User\LogoutRequest;
 use App\Http\Requests\User\RegisterRequest;
@@ -221,6 +224,12 @@ class FrontendController extends AbstractController
             default => $logicError,
         };
 
+        $statusCode = match ($logicError) {
+            'Необходима авторизация.' => 401,
+            'Доска не найдена или нет прав доступа.', 'Колонка не найдена или нет прав доступа.' => 404,
+            default => $model->getStatusCode(),
+        };
+
         $payload = [
             'is_successful' => false,
             'time' => date(DATE_ATOM),
@@ -231,131 +240,94 @@ class FrontendController extends AbstractController
             $payload['parameter_errors'] = $errors['parameters'];
         }
 
-        return $this->json($payload, $model->getStatusCode());
+        return $this->json($payload, $statusCode);
     }
 
     // =========================================================================
-    // Заготовки методов со скриншота (Board, Board column)
+    // Методы CRUD для досок (Board)
     // =========================================================================
 
     /**
-     * Получение списка доступных досок пользователя.
-     * Спецификация: Get, Authorized.
+     * Получение списка доступных досок авторизованного пользователя.
+     * Спецификация: GET, Authorized -> boards => [board-1, board-2, ...].
      *
      * @param  Request  $request  Входящий HTTP-запрос.
-     * @return Response Список досок в формате JSON или представление.
+     * @return Response JSON-конверт со списком досок пользователя.
      */
-    public function boardListAction(Request $request): Response
+    public function boardsAction(Request $request): Response
     {
         $user = $this->userSessionAuth->authorizeFromSession();
         if ($user === null) {
-            return $this->redirect('/login');
+            return $this->json([
+                'is_successful' => false,
+                'time' => date(DATE_ATOM),
+                'error' => 'Unauthorized',
+            ], 401);
         }
 
-        $boards = Board::where('owner_user_id', $user->user_id)->get();
+        $boards = Board::where('owner_user_id', $user->user_id)
+            ->orderBy('board_id', 'desc')
+            ->get()
+            ->toArray();
 
         return $this->json([
-            'success' => true,
+            'is_successful' => true,
+            'time' => date(DATE_ATOM),
             'boards' => $boards,
         ]);
     }
 
     /**
-     * Создание новой доски.
-     * Спецификация: Post, Authorized.
+     * Псевдоним получения списка досок (совместимость с boardListAction).
      *
-     * @param  Request  $request  Входящий HTTP-запрос с параметрами доски [title, description].
-     * @return Response Результат создания доски.
+     * @param  Request  $request  Входящий HTTP-запрос.
+     * @return Response JSON-конверт со списком досок.
+     */
+    public function boardListAction(Request $request): Response
+    {
+        return $this->boardsAction($request);
+    }
+
+    /**
+     * Создание новой доски авторизованного пользователя.
+     * Спецификация: POST, Authorized -> [board].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с полями [title, is_public?].
+     * @return Response JSON-конверт с созданной доской.
      */
     public function createBoardAction(Request $request): Response
     {
-        $user = $this->userSessionAuth->authorizeFromSession();
-        if ($user === null) {
-            return $this->json(['error' => 'Unauthorized'], 401);
-        }
+        $createRequest = new CreateBoardRequest($request, $this->userSessionAuth->authorizeFromSession());
 
-        $title = trim((string) $request->input('title', ''));
-        if ($title === '') {
-            return $this->json(['error' => 'Название доски обязательно'], 422);
-        }
-
-        $board = Board::create([
-            'owner_user_id' => $user->user_id,
-            'title' => $title,
-        ]);
-
-        return $this->json([
-            'success' => true,
-            'message' => 'Доска создана успешно',
-            'board' => $board,
-        ], 201);
+        return $this->apiResponseFromModel($createRequest->handle());
     }
 
     /**
-     * Редактирование существующей доски.
-     * Спецификация: Post, Authorized.
+     * Редактирование существующей доски пользователя.
+     * Спецификация: POST, Authorized -> [board].
      *
-     * @param  Request  $request  Входящий HTTP-запрос с [board_id, title].
-     * @return Response Результат обновления.
+     * @param  Request  $request  Входящий HTTP-запрос с [board_id, title, is_public?].
+     * @return Response JSON-конверт с обновленной доской.
      */
     public function editBoardAction(Request $request): Response
     {
-        $user = $this->userSessionAuth->authorizeFromSession();
-        if ($user === null) {
-            return $this->json(['error' => 'Unauthorized'], 401);
-        }
+        $editRequest = new EditBoardRequest($request, $this->userSessionAuth->authorizeFromSession());
 
-        $boardId = (int) $request->input('board_id', 0);
-        $board = Board::where('board_id', $boardId)
-            ->where('owner_user_id', $user->user_id)
-            ->first();
-
-        if ($board === null) {
-            return $this->json(['error' => 'Доска не найдена'], 404);
-        }
-
-        $title = trim((string) $request->input('title', ''));
-        if ($title !== '') {
-            $board->title = $title;
-            $board->save();
-        }
-
-        return $this->json([
-            'success' => true,
-            'message' => 'Доска обновлена',
-            'board' => $board,
-        ]);
+        return $this->apiResponseFromModel($editRequest->handle());
     }
 
     /**
-     * Удаление доски.
-     * Спецификация: DELETE, Authorized.
+     * Удаление доски пользователя.
+     * Спецификация: POST / DELETE, Authorized -> [].
      *
      * @param  Request  $request  Входящий HTTP-запрос с параметром [board_id].
-     * @return Response Результат удаления.
+     * @return Response JSON-конверт с результатом удаления.
      */
     public function deleteBoardAction(Request $request): Response
     {
-        $user = $this->userSessionAuth->authorizeFromSession();
-        if ($user === null) {
-            return $this->json(['error' => 'Unauthorized'], 401);
-        }
+        $deleteRequest = new DeleteBoardRequest($request, $this->userSessionAuth->authorizeFromSession());
 
-        $boardId = (int) ($request->param('board_id') ?? $request->input('board_id', 0));
-        $board = Board::where('board_id', $boardId)
-            ->where('owner_user_id', $user->user_id)
-            ->first();
-
-        if ($board === null) {
-            return $this->json(['error' => 'Доска не найдена'], 404);
-        }
-
-        $board->delete();
-
-        return $this->json([
-            'success' => true,
-            'message' => 'Доска успешно удалена',
-        ]);
+        return $this->apiResponseFromModel($deleteRequest->handle());
     }
 
     /**

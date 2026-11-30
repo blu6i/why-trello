@@ -156,13 +156,13 @@ final class Request
     }
 
     /**
-     * Получить все параметры (объединение query и body).
+     * Получить все параметры (объединение query, body и параметров маршрута).
      *
      * @return array<string, mixed>
      */
     public function all(): array
     {
-        return array_merge($this->queryParams, $this->bodyParams);
+        return array_merge($this->queryParams, $this->bodyParams, $this->routeParams);
     }
 
     public function cookie(string $key, mixed $default = null): mixed
