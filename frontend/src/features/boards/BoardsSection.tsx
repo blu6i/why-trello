@@ -4,27 +4,32 @@ import { Link } from 'react-router'
 import { Alert, Button } from '../../shared/ui'
 import { useBoards } from './useBoards'
 
+const syncStatusText: Record<string, string> = {
+  pending: 'Есть несохранённые изменения…',
+  syncing: 'Синхронизация с БД…',
+  saved: 'Сохранено',
+  error: 'Ошибка сохранения',
+}
+
 /**
  * Секция управления досками на главной странице личного кабинета.
  */
 export function BoardsSection() {
-  const { boards, isLoading, isSubmitting, error, addBoard, renameBoard, removeBoard } = useBoards()
+  const { boards, isLoading, syncStatus, error, addBoard, renameBoard, removeBoard } = useBoards()
   const [newTitle, setNewTitle] = useState('')
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editTitle, setEditTitle] = useState('')
 
-  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+  const handleCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const ok = await addBoard(newTitle)
-    if (ok) {
+    if (addBoard(newTitle)) {
       setNewTitle('')
     }
   }
 
-  const handleSaveEdit = async (event: FormEvent<HTMLFormElement>, boardId: number) => {
+  const handleSaveEdit = (event: FormEvent<HTMLFormElement>, boardId: number) => {
     event.preventDefault()
-    const ok = await renameBoard(boardId, editTitle)
-    if (ok) {
+    if (renameBoard(boardId, editTitle)) {
       setEditingId(null)
       setEditTitle('')
     }
@@ -32,30 +37,32 @@ export function BoardsSection() {
 
   return (
     <div className="flex flex-col gap-6">
-      <form
-        onSubmit={(event) => {
-          void handleCreate(event)
-        }}
-        className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end"
-      >
-        <div className="flex flex-1 flex-col gap-1">
-          <label htmlFor="new-board-title" className="text-sm font-medium text-slate-700">
-            Новая доска
-          </label>
-          <input
-            id="new-board-title"
-            type="text"
-            value={newTitle}
-            maxLength={150}
-            placeholder="Например: Проект по вебу"
-            onChange={(event) => setNewTitle(event.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
-          />
-        </div>
-        <Button type="submit" isLoading={isSubmitting}>
-          Создать доску
-        </Button>
-      </form>
+      <div className="flex flex-col gap-2">
+        <form
+          onSubmit={handleCreate}
+          className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end"
+        >
+          <div className="flex flex-1 flex-col gap-1">
+            <label htmlFor="new-board-title" className="text-sm font-medium text-slate-700">
+              Новая доска
+            </label>
+            <input
+              id="new-board-title"
+              type="text"
+              value={newTitle}
+              maxLength={150}
+              placeholder="Например: Проект по вебу"
+              onChange={(event) => setNewTitle(event.target.value)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+            />
+          </div>
+          <Button type="submit">Создать доску</Button>
+        </form>
+
+        {syncStatus !== 'idle' && (
+          <p className="text-right text-xs text-slate-500">{syncStatusText[syncStatus]}</p>
+        )}
+      </div>
 
       {error && <Alert message={error} />}
 
@@ -76,9 +83,7 @@ export function BoardsSection() {
             >
               {editingId === board.board_id ? (
                 <form
-                  onSubmit={(event) => {
-                    void handleSaveEdit(event, board.board_id)
-                  }}
+                  onSubmit={(event) => handleSaveEdit(event, board.board_id)}
                   className="flex flex-col gap-2"
                 >
                   <input
@@ -90,7 +95,7 @@ export function BoardsSection() {
                     autoFocus
                   />
                   <div className="flex gap-2">
-                    <Button type="submit" isLoading={isSubmitting} className="px-3 py-1 text-xs">
+                    <Button type="submit" className="px-3 py-1 text-xs">
                       Сохранить
                     </Button>
                     <Button
@@ -105,38 +110,42 @@ export function BoardsSection() {
                 </form>
               ) : (
                 <>
-                  <Link
-                    to={`/boards/${board.board_id}`}
-                    className="text-base font-semibold text-slate-900 hover:text-indigo-600"
-                  >
-                    {board.title}
-                  </Link>
-                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  {board.board_id > 0 ? (
                     <Link
                       to={`/boards/${board.board_id}`}
-                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      className="text-base font-semibold text-slate-900 hover:text-indigo-600"
                     >
-                      Открыть колонки →
+                      {board.title}
                     </Link>
+                  ) : (
+                    <span className="text-base font-semibold text-slate-700">{board.title}</span>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    {board.board_id > 0 ? (
+                      <Link
+                        to={`/boards/${board.board_id}`}
+                        className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        Открыть колонки →
+                      </Link>
+                    ) : (
+                      <span className="text-xs text-slate-400">Сохранение…</span>
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={isSubmitting}
                         onClick={() => {
                           setEditingId(board.board_id)
                           setEditTitle(board.title)
                         }}
-                        className="text-xs font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
+                        className="text-xs font-medium text-slate-600 hover:text-slate-900"
                       >
                         Изменить
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
-                        onClick={() => {
-                          void removeBoard(board.board_id)
-                        }}
-                        className="text-xs font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
+                        onClick={() => removeBoard(board.board_id)}
+                        className="text-xs font-medium text-red-600 hover:text-red-700"
                       >
                         Удалить
                       </button>

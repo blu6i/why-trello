@@ -16,6 +16,13 @@ const PRESET_COLORS = [
   { label: 'Фиолетовый', value: '#8b5cf6' },
 ]
 
+const syncStatusText: Record<string, string> = {
+  pending: 'Есть несохранённые изменения…',
+  syncing: 'Синхронизация с БД…',
+  saved: 'Сохранено',
+  error: 'Ошибка сохранения',
+}
+
 /**
  * Канбан-представление колонок доски с созданием, редактированием, удалением и move left/right.
  */
@@ -24,7 +31,7 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
     board,
     columns,
     isLoading,
-    isSubmitting,
+    syncStatus,
     error,
     addColumn,
     updateColumn,
@@ -38,19 +45,17 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
   const [editTitle, setEditTitle] = useState('')
   const [editColor, setEditColor] = useState('')
 
-  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+  const handleCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const ok = await addColumn(newTitle, newColor || null)
-    if (ok) {
+    if (addColumn(newTitle, newColor || null)) {
       setNewTitle('')
       setNewColor('')
     }
   }
 
-  const handleSaveEdit = async (event: FormEvent<HTMLFormElement>, columnId: number) => {
+  const handleSaveEdit = (event: FormEvent<HTMLFormElement>, columnId: number) => {
     event.preventDefault()
-    const ok = await updateColumn(columnId, editTitle, editColor || null)
-    if (ok) {
+    if (updateColumn(columnId, editTitle, editColor || null)) {
       setEditingId(null)
     }
   }
@@ -66,11 +71,18 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
   return (
     <div className="flex flex-col gap-6">
       {board && (
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">{board.title}</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Управляйте колонками и их порядком на доске.
-          </p>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-900">{board.title}</h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Управляйте колонками и их порядком на доске.
+            </p>
+          </div>
+          {syncStatus !== 'idle' && (
+            <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+              {syncStatusText[syncStatus]}
+            </span>
+          )}
         </div>
       )}
 
@@ -78,9 +90,7 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
 
       {board && (
         <form
-          onSubmit={(event) => {
-            void handleCreate(event)
-          }}
+          onSubmit={handleCreate}
           className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end"
         >
           <div className="flex flex-1 flex-col gap-1">
@@ -114,9 +124,7 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
               ))}
             </select>
           </div>
-          <Button type="submit" isLoading={isSubmitting}>
-            Добавить колонку
-          </Button>
+          <Button type="submit">Добавить колонку</Button>
         </form>
       )}
 
@@ -136,9 +144,7 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
             >
               {editingId === column.column_id ? (
                 <form
-                  onSubmit={(event) => {
-                    void handleSaveEdit(event, column.column_id)
-                  }}
+                  onSubmit={(event) => handleSaveEdit(event, column.column_id)}
                   className="flex flex-col gap-2"
                 >
                   <input
@@ -161,7 +167,7 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
                     ))}
                   </select>
                   <div className="flex gap-2">
-                    <Button type="submit" isLoading={isSubmitting} className="px-3 py-1 text-xs">
+                    <Button type="submit" className="px-3 py-1 text-xs">
                       Сохранить
                     </Button>
                     <Button
@@ -188,10 +194,8 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
                       <button
                         type="button"
                         title="Переместить влево"
-                        disabled={isSubmitting || index === 0}
-                        onClick={() => {
-                          void moveColumn(column.column_id, 'left')
-                        }}
+                        disabled={index === 0}
+                        onClick={() => moveColumn(column.column_id, 'left')}
                         className="rounded border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         ←
@@ -199,10 +203,8 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
                       <button
                         type="button"
                         title="Переместить вправо"
-                        disabled={isSubmitting || index === columns.length - 1}
-                        onClick={() => {
-                          void moveColumn(column.column_id, 'right')
-                        }}
+                        disabled={index === columns.length - 1}
+                        onClick={() => moveColumn(column.column_id, 'right')}
                         className="rounded border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         →
@@ -212,23 +214,19 @@ export function ColumnsBoard({ boardId }: ColumnsBoardProps) {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={isSubmitting}
                         onClick={() => {
                           setEditingId(column.column_id)
                           setEditTitle(column.title)
                           setEditColor(column.color ?? '')
                         }}
-                        className="text-xs font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50"
+                        className="text-xs font-medium text-slate-600 hover:text-slate-900"
                       >
                         Изменить
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
-                        onClick={() => {
-                          void removeColumn(column.column_id)
-                        }}
-                        className="text-xs font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
+                        onClick={() => removeColumn(column.column_id)}
+                        className="text-xs font-medium text-red-600 hover:text-red-700"
                       >
                         Удалить
                       </button>
