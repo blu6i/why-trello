@@ -1,8 +1,6 @@
-# Учебное окружение: nginx + php-fpm + PostgreSQL
+# Учебное окружение: why-trello (nginx + php-fpm + PostgreSQL + React)
 
-Простой стек для практики Docker Compose: nginx как веб-сервер и
-реверс-прокси к php-fpm 8.5 (чистый PHP, без фреймворков), PostgreSQL 18
-как база данных. Все три образа собираются локально из Dockerfile в `docker/`.
+Стек проекта: **nginx** (веб-сервер и реверс-прокси), **php-fpm 8.5** (собственный MVC-слой на PHP без фреймворков + Eloquent ORM), **PostgreSQL 18**, фоновый сервис **cron** и **React + Vite + TypeScript** (`frontend/`). Образы собираются локально из Dockerfile в `docker/`.
 
 ## Быстрый старт
 
@@ -13,17 +11,20 @@ make init && make up && make composer && make migrate
 - `make init` создаёт `.env` из `.env.example` и подставляет в него UID/GID
   текущего пользователя (нужно, чтобы файлы, которые пишет php-контейнер,
   на хосте принадлежали вам, а не root).
-- `make up` собирает (если ещё не собраны) и поднимает контейнеры.
+- `make up` собирает (если ещё не собраны) и поднимает контейнеры (`nginx`, `php`, `cron`, `postgres`, `frontend`).
 - `make composer` ставит зависимости приложения в `app/vendor/`.
 - `make migrate` применяет миграции базы данных (создаёт таблицы `users`,
-  `boards`, `board_columns`, `cards`, индексы и триггеры аудита).
+  `boards`, `board_columns`, `cards`, `sessions`, `activity_logs`, индексы и триггеры аудита).
 
 После этого:
 
-- приложение — http://127.0.0.1:8080/
+- React-фронтенд (SPA) — http://localhost:5173/
+- Backend (PHP-приложение / API) — http://localhost:8080/
 - health-check — http://127.0.0.1:8080/health.php
-- PostgreSQL слушает `127.0.0.1:5432` — можно подключиться любым GUI-клиентом
+- PostgreSQL слушает `127.0.0.1:5432` (переопределяется `POSTGRES_PORT`) — можно подключиться любым GUI-клиентом
   (логин/пароль/база — из `.env`), либо `make psql` для консоли.
+
+> **Важно про куки:** сессионная кука (`PHPSESSID`) и CSRF-кука (`XSRF-TOKEN`) привязаны к хосту. Открывайте фронтенд (`localhost:5173`) и при необходимости бэкенд (`localhost:8080`) на одном и том же хосте (`localhost` или `127.0.0.1`).
 
 Остальные команды — в `make help`.
 
@@ -41,9 +42,50 @@ make init && make up && make composer && make migrate
   Команда находит неприменённые файлы миграций, запускает их внутри PHP-контейнера и записывает батч в системную таблицу `migrations`.
 
 - **Шифрование секретов в конфигах:**
+  Для работы `App\Security\Encrypter` (AES-256-CBC) в `.env` должен быть задан 32-байтный `APP_KEY` (в `.env.example` уже задан корректный dev-ключ).
   ```bash
   make encrypt val="секретная_строка"
   make decrypt val="ENC:..."
+  ```
+
+## Архитектура Backend (`app/`)
+
+- **HTTP-слой и MVC (`app/src/Http/`)**:
+  - Маршрутизатор `Router` / `Route`, объекты `Request` / `Response`, базовый контроллер `AbstractController` и `FrontendController`.
+  - Middleware: `AuthMiddleware`, `GuestMiddleware`, `CsrfMiddleware` (проверяет `_csrf_token`, `X-CSRF-Token` или `X-XSRF-TOKEN` на всех `POST`/`PUT`/`PATCH`/`DELETE`).
+  - Классы запросов (`AbstractRequest`: `validateParameters()` → `validateLogic()` → `execute()`) с параметрами-валидаторами (`app/src/Http/Validation/`) и моделями ответа (`app/src/Http/Responses/`):
+    - Пользователь: `RegisterRequest`, `LoginRequest`, `LogoutRequest`
+    - Доски: `CreateBoardRequest`, `EditBoardRequest`, `DeleteBoardRequest`
+    - Колонки: `CreateBoardColumnRequest`, `EditBoardColumnRequest`, `DeleteBoardColumnRequest`, `MoveBoardColumnRequest` (`left` / `right`)
+- **Сессии и безопасность (`app/src/Security/`)**:
+  - `DatabaseSessionHandler` хранит сессии в таблице `sessions` (PostgreSQL) с шифрованием `ip_address` через `Encrypter`.
+  - `SessionManager` выставляет куку `PHPSESSID` (`HttpOnly`, `SameSite=Lax`).
+  - `UserSessionAuth` отвечает за регистрацию, вход, выход и авторизацию из сессии; `Csrf` — за генерацию и ротацию `XSRF-TOKEN`.
+- **Основные эндпоинты SPA (`app/config/routes.php`)**:
+  - Пользователь: `GET /api/frontend/user`, `POST /api/frontend/login`, `POST /api/frontend/register`, `POST /api/frontend/logout`
+  - Доски: `GET /api/frontend/boards`, `POST /api/frontend/boards/create`, `POST /api/frontend/boards/edit`, `POST /api/frontend/boards/delete`
+  - Колонки: `GET /api/frontend/boards/{board_id}/columns`, `POST /api/frontend/columns/create`, `POST /api/frontend/columns/edit`, `POST /api/frontend/columns/delete`, `POST /api/frontend/columns/move`
+- **Фоновые крон-задачи (`app/src/Schedule/`, `app/config/schedule.php`, `app/bin/cron.php`)**:
+  - Сервис `cron` в `compose.yaml` запускает `php bin/cron.php --daemon`.
+  - Встроенная задача `session:gc` (`SessionGcTask`) каждые 15 минут очищает просроченные сессии из БД.
+  - Команды: `make cron-list`, `make cron`, `make cron-logs`.
+- **Стиль кода (Laravel Pint)**:
+  ```bash
+  make pint       # автоформатирование
+  make pint-test  # проверка без изменений
+  ```
+
+## Фронтенд (`frontend/`)
+
+SPA на **React 19 + TypeScript + Vite 8 + Tailwind CSS v4** (Feature-Sliced Design: `app/`, `pages/`, `widgets/`, `features/`, `shared/`).
+- В разработке работает в контейнере `frontend` на `http://localhost:5173/` (с `watch.usePolling = true` для HMR на Windows/Docker), запросы `/api/*` проксируются на `nginx`.
+- Для досок и колонок используется **оптимистичный UI без заморозки интерфейса**: изменения применяются мгновенно и отправляются на сервер фоновой очередью раз в 2 секунды, а раз в 10 секунд выполняется фоновая синхронизация с БД.
+- Основные скрипты внутри `frontend/`:
+  ```bash
+  npm run dev           # dev-сервер Vite
+  npm run build         # проверка типов (tsc -b) и прод-сборка в app/public/dist/
+  npm run lint          # статический анализ (oxlint)
+  npm run format:check  # проверка форматирования (prettier)
   ```
 
 ## Когда пересобирать, а когда достаточно F5 или restart
@@ -52,6 +94,9 @@ make init && make up && make composer && make migrate
   `./app` смонтирован в контейнеры как volume, а opcache в dev-конфиге
   (`opcache.validate_timestamps = 1`, `opcache.revalidate_freq = 0`)
   проверяет изменения файла на каждый запрос. Просто обновите страницу.
+- **Правки во `frontend/`** — подхватываются Vite HMR автоматически; при изменении
+  `package.json` или `docker/frontend/Dockerfile` пересоберите контейнер:
+  `docker compose up -d --build frontend`.
 - **Правки в конфигах** (`docker/nginx/conf.d/*.conf`, `php.ini`, `www.conf`,
   `postgresql.conf`) — тоже volume, но применяются не мгновенно: нужен
   `docker compose restart <сервис>`, потому что nginx/php-fpm/postgres
@@ -96,7 +141,7 @@ make pg-monitoring
 
 | Уровень | Команда | Что добавляется | Память (в простое) | Образы |
 |---|---|---|---|---|
-| База | `make up` | nginx, php-fpm, PostgreSQL | ~60 МБ | ~1,6 ГБ |
+| База | `make up` | nginx, php-fpm, cron, PostgreSQL, frontend (Vite) | ~150 МБ | ~1,8 ГБ |
 | + мониторинг | `make mon-up` | Prometheus, экспортеры, blackbox, Grafana, Alertmanager, Mailpit | +~0,5 ГБ | +~2,5 ГБ |
 | + логи | `make logs-up` | Graylog, MongoDB, OpenSearch | +~2,2 ГБ | +~4,7 ГБ |
 
@@ -152,7 +197,8 @@ flowchart TB
 
 | Сервис | Адрес | Вход |
 |---|---|---|
-| Приложение | http://127.0.0.1:8080/ | — |
+| Фронтенд (React SPA) | http://localhost:5173/ | регистрация / вход |
+| Бэкенд (PHP / API) | http://localhost:8080/ | — |
 | Grafana | http://127.0.0.1:3000/ | просмотр без входа; правка — `admin` / `admin` |
 | Prometheus | http://127.0.0.1:9090/ | — |
 | Alertmanager | http://127.0.0.1:9093/ | — |
@@ -435,7 +481,9 @@ php-fpm пишет в bind mount (`app/vendor` и т.п.), на хосте со�
 ## Структура
 
 ```
-app/            — код приложения (PSR-4 автозагрузка App\ → src/)
+app/            — код PHP-приложения (PSR-4 автозагрузка App\ → src/)
+frontend/       — React + TypeScript + Vite SPA (FSD-архитектура)
+docker/frontend/— Dockerfile для Vite dev-сервера
 docker/nginx/   — Dockerfile + конфиг nginx
 docker/php/     — Dockerfile + php.ini + пул php-fpm (www.conf)
 docker/postgres/— Dockerfile + postgresql.conf + init-скрипты
