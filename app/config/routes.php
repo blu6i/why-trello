@@ -71,6 +71,13 @@ $router->group(['prefix' => '/api'], function (Router $api): void {
             $boardsApi->post('/columns/edit', [FrontendController::class, 'editBoardColumnAction']);
             $boardsApi->post('/columns/delete', [FrontendController::class, 'deleteBoardColumnAction']);
             $boardsApi->post('/columns/move', [FrontendController::class, 'moveBoardColumnAction']);
+
+            // CRUD и сортировка карточек
+            $boardsApi->get('/boards/{board_id}/cards', [FrontendController::class, 'cardsAction']);
+            $boardsApi->post('/cards/create', [FrontendController::class, 'createCardAction']);
+            $boardsApi->post('/cards/edit', [FrontendController::class, 'editCardAction']);
+            $boardsApi->post('/cards/delete', [FrontendController::class, 'deleteCardAction']);
+            $boardsApi->post('/cards/order', [FrontendController::class, 'orderColumnCardsAction']);
         });
     });
 

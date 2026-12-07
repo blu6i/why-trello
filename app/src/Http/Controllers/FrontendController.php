@@ -12,12 +12,17 @@ use App\Http\Requests\BoardColumn\CreateBoardColumnRequest;
 use App\Http\Requests\BoardColumn\DeleteBoardColumnRequest;
 use App\Http\Requests\BoardColumn\EditBoardColumnRequest;
 use App\Http\Requests\BoardColumn\MoveBoardColumnRequest;
+use App\Http\Requests\Card\CreateCardRequest;
+use App\Http\Requests\Card\DeleteCardRequest;
+use App\Http\Requests\Card\EditCardRequest;
+use App\Http\Requests\Card\OrderColumnCardsRequest;
 use App\Http\Requests\User\LoginRequest;
 use App\Http\Requests\User\LogoutRequest;
 use App\Http\Requests\User\RegisterRequest;
 use App\Http\Response;
 use App\Http\Responses\ResponseModelInterface;
 use App\Models\Board;
+use App\Models\Card;
 use App\Security\Csrf;
 use App\Security\UserSessionAuth;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -230,7 +235,10 @@ class FrontendController extends AbstractController
 
         $statusCode = match ($logicError) {
             'Необходима авторизация.' => 401,
-            'Доска не найдена или нет прав доступа.', 'Колонка не найдена или нет прав доступа.' => 404,
+            'Доска не найдена или нет прав доступа.',
+            'Колонка не найдена или нет прав доступа.',
+            'Колонка не найдена на этой доске.',
+            'Карточка не найдена на этой доске.' => 404,
             default => $model->getStatusCode(),
         };
 
@@ -441,5 +449,117 @@ class FrontendController extends AbstractController
         $moveRequest = new MoveBoardColumnRequest($request, $this->userSessionAuth->authorizeFromSession());
 
         return $this->apiResponseFromModel($moveRequest->handle());
+    }
+
+    // =========================================================================
+    // Методы CRUD и сортировки для карточек (Card)
+    // =========================================================================
+
+    /**
+     * Получение всех карточек доски авторизованного пользователя.
+     * Спецификация: GET, Authorized, board_id -> cards => [card-1, card-2, ...].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с [board_id].
+     * @return Response JSON-конверт со списком карточек доски.
+     */
+    public function cardsAction(Request $request): Response
+    {
+        $user = $this->userSessionAuth->authorizeFromSession();
+        if ($user === null) {
+            return $this->json([
+                'is_successful' => false,
+                'time' => date(DATE_ATOM),
+                'error' => 'Unauthorized',
+            ], 401);
+        }
+
+        $boardId = (int) ($request->param('board_id') ?? $request->query('board_id') ?? 0);
+        if ($boardId <= 0) {
+            return $this->json([
+                'is_successful' => false,
+                'time' => date(DATE_ATOM),
+                'error' => 'Некорректный идентификатор доски.',
+            ], 422);
+        }
+
+        $board = Board::where('board_id', $boardId)
+            ->where('owner_user_id', $user->user_id)
+            ->first();
+
+        if ($board === null) {
+            return $this->json([
+                'is_successful' => false,
+                'time' => date(DATE_ATOM),
+                'error' => 'Доска не найдена или нет прав доступа.',
+            ], 404);
+        }
+
+        $cards = Card::where('board_id', $board->board_id)
+            ->orderBy('sort_index', 'asc')
+            ->orderBy('card_id', 'asc')
+            ->get()
+            ->toArray();
+
+        return $this->json([
+            'is_successful' => true,
+            'time' => date(DATE_ATOM),
+            'cards' => $cards,
+        ]);
+    }
+
+    /**
+     * Создание новой карточки в колонке доски.
+     * Спецификация: POST, Authorized -> [card].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с [board_id, column_id, title, content?, color?, sort_index?, is_archived?].
+     * @return Response JSON-конверт с созданной карточкой.
+     */
+    public function createCardAction(Request $request): Response
+    {
+        $createRequest = new CreateCardRequest($request, $this->userSessionAuth->authorizeFromSession());
+
+        return $this->apiResponseFromModel($createRequest->handle());
+    }
+
+    /**
+     * Редактирование карточки доски.
+     * Спецификация: POST, Authorized -> [card].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с [card_id, board_id, column_id, title, content?, color?, sort_index?, is_archived?].
+     * @return Response JSON-конверт с обновленной карточкой.
+     */
+    public function editCardAction(Request $request): Response
+    {
+        $editRequest = new EditCardRequest($request, $this->userSessionAuth->authorizeFromSession());
+
+        return $this->apiResponseFromModel($editRequest->handle());
+    }
+
+    /**
+     * Удаление карточки с доски.
+     * Спецификация: POST, Authorized, board_id + card_id -> [].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с [board_id, card_id].
+     * @return Response JSON-конверт с результатом удаления.
+     */
+    public function deleteCardAction(Request $request): Response
+    {
+        $deleteRequest = new DeleteCardRequest($request, $this->userSessionAuth->authorizeFromSession());
+
+        return $this->apiResponseFromModel($deleteRequest->handle());
+    }
+
+    /**
+     * Массовое обновление порядка карточек внутри колонки (транзакционно).
+     * Спецификация: POST, Authorized, board_id + column_id + orders[card_id => sort_index] -> [cards].
+     *
+     * @param  Request  $request  Входящий HTTP-запрос с [board_id, column_id, orders].
+     * @return Response JSON-конверт с отсортированными карточками колонки.
+     */
+    public function orderColumnCardsAction(Request $request): Response
+    {
+        $orderRequest = new OrderColumnCardsRequest($request, $this->userSessionAuth->authorizeFromSession());
+
+        return $this->apiResponseFromModel($orderRequest->handle());
     }
 }
